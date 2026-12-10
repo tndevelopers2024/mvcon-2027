@@ -491,7 +491,7 @@ export default function AdminQrScannerModal({
                       <span className="text-emerald-800 font-bold block uppercase text-[10px]">Payment Status</span>
                       <span className="inline-flex items-center gap-1 font-extrabold text-emerald-700">
                         <Check className="w-3.5 h-3.5" />
-                        ₹{verificationResult.attendee?.paymentAmount || 1} Paid
+                        ₹{(verificationResult.attendee?.paymentAmount ?? (verificationResult.attendee?.profession === 'PG' ? 3000 : 5000)).toLocaleString('en-IN')} Paid
                       </span>
                     </div>
                     <div>

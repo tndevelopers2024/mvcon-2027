@@ -481,7 +481,7 @@ export default function AdminDashboardPage() {
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col md:flex-row antialiased text-slate-800">
       {/* Desktop Fixed Sidebar */}
-      <aside className="hidden md:flex flex-col w-64 lg:w-72 bg-[#0b1623] border-r border-slate-800/80 h-screen sticky top-0 flex-shrink-0 z-30 overflow-y-auto">
+      <aside className="hidden md:flex flex-col w-64 lg:w-72 bg-[#0b1623] border-r border-slate-800/80 h-screen md:fixed md:inset-y-0 md:left-0 z-30 overflow-y-auto">
         {renderSidebarContent()}
       </aside>
 
@@ -538,7 +538,7 @@ export default function AdminDashboardPage() {
       </AnimatePresence>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 bg-slate-50 min-h-screen">
+      <div className="flex-1 flex flex-col min-w-0 bg-slate-50 min-h-screen md:pl-64 lg:pl-72">
         {/* Desktop Top Bar */}
         <header className="hidden md:flex bg-white border-b border-slate-200/80 px-8 py-4 items-center justify-between sticky top-0 z-20 shadow-xs">
           <div>
@@ -836,7 +836,7 @@ export default function AdminDashboardPage() {
                             Verified
                           </span>
                           <span className="inline-block px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                            ₹{attendee.paymentAmount || 1} Paid
+                            ₹{(attendee.paymentAmount ?? (attendee.profession === 'PG' ? 3000 : 5000)).toLocaleString('en-IN')} Paid
                           </span>
                           {attendee.checkedIn ? (
                             <span className="inline-block px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-600 text-white">
@@ -1230,7 +1230,7 @@ export default function AdminDashboardPage() {
                   <div>
                     <span className="text-xs text-slate-400 block uppercase font-bold">Registration Fee</span>
                     <span className="font-bold text-emerald-600 text-xs bg-emerald-50 border border-emerald-200 px-2 py-1 rounded-md inline-block mt-1">
-                      ₹{selectedAttendee.paymentAmount || 1}.00 Paid
+                      ₹{(selectedAttendee.paymentAmount ?? (selectedAttendee.profession === 'PG' ? 3000 : 5000)).toLocaleString('en-IN')}.00 Paid
                     </span>
                   </div>
                   <div>

@@ -24,6 +24,70 @@ const getMediaUrl = (url?: string) => {
   return backend ? `${backend}${url.startsWith('/') ? '' : '/'}${url}` : url;
 };
 
+const REGISTRATION_COUPONS: Record<string, { profession: 'PG' | 'Delegates'; discountPercent: number }> = {
+  PGOFF50: { profession: 'PG', discountPercent: 50 },
+  DELOFF50: { profession: 'Delegates', discountPercent: 50 },
+};
+
+const getRegistrationFee = (profession?: string) => {
+  return profession?.trim().toLowerCase() === 'pg' ? 3000 : 5000;
+};
+
+const calculatePricing = (profession?: string, couponCode?: string) => {
+  const category: 'PG' | 'Delegates' = profession?.trim().toLowerCase() === 'pg' ? 'PG' : 'Delegates';
+  const baseFeeInr = getRegistrationFee(category);
+  const normalizedCoupon = (couponCode || '').trim().toUpperCase();
+
+  if (!normalizedCoupon) {
+    return {
+      baseFeeInr,
+      discountPercent: 0,
+      discountAmountInr: 0,
+      finalFeeInr: baseFeeInr,
+      appliedCoupon: '',
+      couponValid: true,
+      couponError: null as string | null,
+    };
+  }
+
+  const coupon = REGISTRATION_COUPONS[normalizedCoupon];
+  if (!coupon) {
+    return {
+      baseFeeInr,
+      discountPercent: 0,
+      discountAmountInr: 0,
+      finalFeeInr: baseFeeInr,
+      appliedCoupon: '',
+      couponValid: false,
+      couponError: `Invalid coupon code "${normalizedCoupon}".`,
+    };
+  }
+
+  if (coupon.profession !== category) {
+    const targetLabel = coupon.profession === 'PG' ? 'Post Graduate (PG)' : 'Delegates';
+    return {
+      baseFeeInr,
+      discountPercent: 0,
+      discountAmountInr: 0,
+      finalFeeInr: baseFeeInr,
+      appliedCoupon: '',
+      couponValid: false,
+      couponError: `Coupon ${normalizedCoupon} is only valid for ${targetLabel} registrations.`,
+    };
+  }
+
+  const discountAmountInr = Math.round((baseFeeInr * coupon.discountPercent) / 100);
+  return {
+    baseFeeInr,
+    discountPercent: coupon.discountPercent,
+    discountAmountInr,
+    finalFeeInr: Math.max(0, baseFeeInr - discountAmountInr),
+    appliedCoupon: normalizedCoupon,
+    couponValid: true,
+    couponError: null as string | null,
+  };
+};
+
 export default function RegisterPage() {
   const [currentStep, setCurrentStep] = useState(1);
   const [profilePhoto, setProfilePhoto] = useState<File | null>(null);
@@ -43,6 +107,8 @@ export default function RegisterPage() {
   });
 
   // API submission states
+  const pricing = calculatePricing(formData.profession, formData.couponCode);
+  const registrationFee = pricing.finalFeeInr;
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [registeredData, setRegisteredData] = useState<{
@@ -57,6 +123,7 @@ export default function RegisterPage() {
     phone?: string;
     councilNumber?: string;
     qrCode?: string;
+    couponCode?: string;
     paymentAmount?: number;
     razorpayPaymentId?: string;
     profilePhotoUrl?: string;
@@ -102,7 +169,8 @@ export default function RegisterPage() {
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+    const nextValue = name === 'couponCode' ? value.toUpperCase() : value;
+    setFormData((prev) => ({ ...prev, [name]: nextValue }));
     if (errorMessage) setErrorMessage(null);
   };
 
@@ -180,6 +248,11 @@ export default function RegisterPage() {
         }
       }
       setErrorMessage('Please enter your City and State to proceed.');
+      return;
+    }
+
+    if (formData.couponCode.trim() && !pricing.couponValid) {
+      setErrorMessage(pricing.couponError || 'Please enter a valid coupon code or clear the coupon field.');
       return;
     }
 
@@ -289,7 +362,7 @@ export default function RegisterPage() {
     }
   };
 
-  // Final OTP verification, Razorpay ₹1 payment, & registration submission
+  // Final OTP verification, Razorpay payment, & registration submission
   const handleVerifyAndSubmit = async () => {
     const fullOtp = otpValues.join('');
     if (fullOtp.length !== 6) {
@@ -314,7 +387,7 @@ export default function RegisterPage() {
         throw new Error(verifyData.message || 'Invalid verification code. Please check and try again.');
       }
 
-      // 2. Create ₹1 Razorpay Order
+      // 2. Create Razorpay Order
       setIsProcessingPayment(true);
       const orderRes = await fetch(`${backendUrl}/api/payment/create-order`, {
         method: 'POST',
@@ -324,6 +397,7 @@ export default function RegisterPage() {
           email: formData.email,
           phone: formData.phone,
           profession: formData.profession,
+          couponCode: formData.couponCode.trim(),
         }),
       });
       const orderData = await orderRes.json();
@@ -338,10 +412,10 @@ export default function RegisterPage() {
       // 3. Launch Razorpay Checkout Modal
       const rzpOptions = {
         key: orderData.keyId || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || 'rzp_live_RNJwQRpJiswM0W',
-        amount: orderData.amount, // 100 paise = ₹1.00
+        amount: orderData.amount,
         currency: orderData.currency || 'INR',
         name: 'MVCON 2027',
-        description: 'Conference Registration Fee (₹1.00)',
+        description: `Conference Registration Fee (₹${(orderData.feeInr ?? registrationFee).toLocaleString('en-IN')}.00)`,
         order_id: orderData.orderId,
         prefill: {
           name: formData.fullName,
@@ -396,7 +470,8 @@ export default function RegisterPage() {
               phone: result.data?.phone || formData.phone,
               councilNumber: result.data?.stateMedicalCouncilNumber || formData.stateMedicalCouncilNumber,
               qrCode: result.qrCode || result.data?.qrCode,
-              paymentAmount: result.data?.paymentAmount || 1,
+              couponCode: result.data?.couponCode || pricing.appliedCoupon || undefined,
+              paymentAmount: result.data?.paymentAmount ?? registrationFee,
               razorpayPaymentId: result.data?.razorpayPaymentId || paymentResponse.razorpay_payment_id,
               profilePhotoUrl: profilePhoto ? URL.createObjectURL(profilePhoto) : undefined,
             });
@@ -701,7 +776,7 @@ export default function RegisterPage() {
 
                           <div className="flex items-center justify-center sm:justify-start gap-2 pt-1">
                             <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                              ₹{registeredData.paymentAmount || 1}.00 Paid
+                              ₹{(registeredData.paymentAmount ?? getRegistrationFee(registeredData.profession)).toLocaleString('en-IN')}.00 Paid
                             </span>
                             <span className="text-[11px] text-slate-400">
                               • Valid for All 3 Days
@@ -743,7 +818,7 @@ export default function RegisterPage() {
                         </span>
                       </div>
                       <span className="text-xs font-extrabold text-emerald-600 bg-emerald-100/70 px-2 py-0.5 rounded-full">
-                        ₹{registeredData.paymentAmount || 1}.00 Paid
+                        ₹{(registeredData.paymentAmount ?? getRegistrationFee(registeredData.profession)).toLocaleString('en-IN')}.00 Paid
                       </span>
                     </div>
 
@@ -777,6 +852,14 @@ export default function RegisterPage() {
                         <span>Registered Email:</span>
                         <span className="font-semibold text-slate-700 truncate max-w-[170px]">{registeredData.email}</span>
                       </div>
+                      {registeredData.couponCode && (
+                        <div className="flex justify-between text-slate-500">
+                          <span>Coupon Applied:</span>
+                          <span className="font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                            {registeredData.couponCode} (50% OFF)
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1094,8 +1177,8 @@ export default function RegisterPage() {
                             className="w-full pl-12 pr-10 py-4 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1F83C6]/20 focus:border-[#1F83C6] focus:bg-white transition-all font-medium text-slate-700 appearance-none relative z-0"
                           >
                             <option value="" disabled>Select your Profession</option>
-                            <option value="PG">Post Graduate (PG)</option>
-                            <option value="Delegates">Delegates</option>
+                            <option value="PG">Post Graduate (PG) — ₹3,000</option>
+                            <option value="Delegates">Delegates — ₹5,000</option>
                           </select>
                           <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-4 text-slate-400 z-10">
                             <svg className="fill-current h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="M9.293 12.95l.707.707L15.657 8l-1.414-1.414L10 10.828 5.757 6.586 4.343 8z" /></svg>
@@ -1180,18 +1263,55 @@ export default function RegisterPage() {
                           </div>
                         </div>
 
-                        <div className="relative group">
-                          <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                            <Ticket className="h-5 w-5 text-[#F26522]/50 group-focus-within:text-[#F26522] transition-colors" />
+                        <div>
+                          <div className="relative group">
+                            <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                              <Ticket className="h-5 w-5 text-[#F26522]/50 group-focus-within:text-[#F26522] transition-colors" />
+                            </div>
+                            <input 
+                              type="text" 
+                              name="couponCode"
+                              value={formData.couponCode}
+                              onChange={handleInputChange}
+                              placeholder="Coupon Code (Optional)" 
+                              className={`w-full pl-12 pr-10 py-4 rounded-xl focus:outline-none focus:ring-2 transition-all font-medium text-slate-700 placeholder:text-slate-400 placeholder:font-normal uppercase ${
+                                formData.couponCode.trim()
+                                  ? pricing.couponValid
+                                    ? 'bg-emerald-50/60 border border-emerald-400 focus:ring-emerald-500/20 focus:border-emerald-500'
+                                    : 'bg-red-50/60 border border-red-300 focus:ring-red-500/20 focus:border-red-500'
+                                  : 'bg-orange-50/50 border border-orange-200/50 focus:ring-[#F26522]/20 focus:border-[#F26522] focus:bg-white'
+                              }`}
+                            />
+                            {formData.couponCode && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setFormData((prev) => ({ ...prev, couponCode: '' }));
+                                  if (errorMessage) setErrorMessage(null);
+                                }}
+                                title="Clear coupon code"
+                                className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-700 transition-colors"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            )}
                           </div>
-                          <input 
-                            type="text" 
-                            name="couponCode"
-                            value={formData.couponCode}
-                            onChange={handleInputChange}
-                            placeholder="Coupon Code (Optional)" 
-                            className="w-full pl-12 pr-4 py-4 bg-orange-50/50 border border-orange-200/50 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#F26522]/20 focus:border-[#F26522] focus:bg-white transition-all font-medium text-slate-700 placeholder:text-slate-400 placeholder:font-normal" 
-                          />
+
+                          {formData.couponCode.trim() && (
+                            <div className="mt-2 px-1">
+                              {pricing.couponValid && pricing.appliedCoupon ? (
+                                <p className="text-xs font-semibold text-emerald-700 flex items-center gap-1.5">
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
+                                  Coupon <span className="font-mono font-bold">{pricing.appliedCoupon}</span> applied — {pricing.discountPercent}% off (₹{pricing.discountAmountInr.toLocaleString('en-IN')} saved)
+                                </p>
+                              ) : (
+                                <p className="text-xs font-semibold text-red-600 flex items-center gap-1.5">
+                                  <AlertCircle className="w-3.5 h-3.5 text-red-500 flex-shrink-0" />
+                                  {pricing.couponError}
+                                </p>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         {/* Registration Fee Summary Card */}
@@ -1202,12 +1322,26 @@ export default function RegisterPage() {
                             </div>
                             <div>
                               <div className="text-xs font-bold uppercase tracking-wider text-slate-700">Official Registration Fee</div>
-                              <div className="text-[11px] text-slate-500">Secure payment processed via Razorpay</div>
+                              <div className="text-[11px] text-slate-500">
+                                {formData.profession === 'PG' ? 'Post Graduate (PG) Category' : 'Delegate Category'} • Secure payment via Razorpay
+                              </div>
                             </div>
                           </div>
                           <div className="text-right">
-                            <div className="text-2xl font-black text-[#0b1623]">₹1.00</div>
-                            <div className="text-[10px] font-bold text-emerald-600 bg-emerald-100/70 px-2 py-0.5 rounded-full inline-block">Online Delegate Access</div>
+                            {pricing.discountAmountInr > 0 && (
+                              <div className="flex items-center justify-end gap-1.5 mb-0.5">
+                                <span className="text-xs font-semibold text-slate-400 line-through">
+                                  ₹{pricing.baseFeeInr.toLocaleString('en-IN')}.00
+                                </span>
+                                <span className="text-[10px] font-extrabold text-orange-700 bg-orange-100 px-1.5 py-0.5 rounded">
+                                  50% OFF
+                                </span>
+                              </div>
+                            )}
+                            <div className="text-2xl font-black text-[#0b1623]">₹{registrationFee.toLocaleString('en-IN')}.00</div>
+                            <div className="text-[10px] font-bold text-emerald-600 bg-emerald-100/70 px-2 py-0.5 rounded-full inline-block">
+                              {formData.profession === 'PG' ? 'Online PG Access' : 'Online Delegate Access'}
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -1378,7 +1512,7 @@ export default function RegisterPage() {
                       </>
                     ) : (
                       <>
-                        <ShieldCheck className="w-5 h-5" /> Verify OTP & Pay ₹1.00
+                        <ShieldCheck className="w-5 h-5" /> Verify OTP & Pay ₹{registrationFee.toLocaleString('en-IN')}.00
                       </>
                     )}
                   </button>
