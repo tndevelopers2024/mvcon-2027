@@ -51,7 +51,7 @@ const calculatePricing = (profession?: string, couponCode?: string) => {
   }
 
   const coupon = REGISTRATION_COUPONS[normalizedCoupon];
-  if (!coupon) {
+  if (!coupon || coupon.profession !== category) {
     return {
       baseFeeInr,
       discountPercent: 0,
@@ -59,20 +59,7 @@ const calculatePricing = (profession?: string, couponCode?: string) => {
       finalFeeInr: baseFeeInr,
       appliedCoupon: '',
       couponValid: false,
-      couponError: `Invalid coupon code "${normalizedCoupon}".`,
-    };
-  }
-
-  if (coupon.profession !== category) {
-    const targetLabel = coupon.profession === 'PG' ? 'Post Graduate (PG)' : 'Delegates';
-    return {
-      baseFeeInr,
-      discountPercent: 0,
-      discountAmountInr: 0,
-      finalFeeInr: baseFeeInr,
-      appliedCoupon: '',
-      couponValid: false,
-      couponError: `Coupon ${normalizedCoupon} is only valid for ${targetLabel} registrations.`,
+      couponError: 'Invalid coupon code.',
     };
   }
 
