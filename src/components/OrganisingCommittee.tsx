@@ -16,9 +16,9 @@ const committeeMembers = [
     image: '/images/person2.png',
   },
   {
-    name: 'Dr. Siva shankari S',
+    name: 'Dr.S.R. Abishek',
     role: 'Organising Committee',
-    image: '/images/person3.png',
+    image: '/images/person6.png',
   },
   {
     name: 'Dr. Satyavani K',
